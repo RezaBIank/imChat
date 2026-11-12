@@ -1,4 +1,5 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
 #include <d3d9.h>
 #include <wincodec.h>
@@ -166,6 +167,9 @@ static DWORD g_samp = 0;
 static void* g_pChat = nullptr;
 static char g_sampCfg[MAX_PATH];
 static HMODULE g_self = nullptr;
+static volatile long g_started = 0, g_ready = 0;
+static bool g_aeOk = false, g_imgui = false, g_drawSkipPatched = false;
+static bool g_fontNeedReload = false, g_fontsRegistered = false;
 
 static EndScene_t g_origEndScene = nullptr;
 static Reset_t g_origReset = nullptr;
