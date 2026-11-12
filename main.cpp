@@ -2963,23 +2963,21 @@ static float DrawTwemojiText(ImDrawList* dl, ImFont* font, float size, ImVec2 po
                 IDirect3DTexture9* tex = dl ? TwemojiGetTexture(name) : nullptr;
                 // Keep the emoji's layout slot while its embedded PNG texture is
                 // being decoded; do not draw the missing-font '?' glyph meanwhile.
-                if (!dl || tex || hasAsset) {
-                    flushRun();
-                    if (dl && tex) {
-                        ImVec2 a(x, pos.y);
-                        ImVec2 b(x + size, pos.y + size);
-                        if (outline) {
-                            const float o = 1.0f;
-                            dl->AddImage((ImTextureID)tex,
-                                ImVec2(a.x-o, a.y-o), ImVec2(b.x+o, b.y+o),
-                                ImVec2(0,0), ImVec2(1,1), COL_SHADOW);
-                        }
-                        dl->AddImage((ImTextureID)tex, a, b);
+                flushRun();
+                if (dl && tex) {
+                    ImVec2 a(x, pos.y);
+                    ImVec2 b(x + size, pos.y + size);
+                    if (outline) {
+                        const float o = 1.0f;
+                        dl->AddImage((ImTextureID)tex,
+                            ImVec2(a.x-o, a.y-o), ImVec2(b.x+o, b.y+o),
+                            ImVec2(0,0), ImVec2(1,1), COL_SHADOW);
                     }
-                    x += size;
-                    i = end;
-                    continue;
+                    dl->AddImage((ImTextureID)tex, a, b);
                 }
+                x += size;
+                i = end;
+                continue;
             }
         }
 
