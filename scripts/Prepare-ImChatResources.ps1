@@ -10,9 +10,18 @@ $Keys = [regex]::Matches($Catalog, '\{"([0-9a-f]+(?:-[0-9a-f]+)*)"\s*,') | ForEa
 if ($Keys.Count -ne 4009) { throw "Expected 4009 catalogue entries, found $($Keys.Count)." }
 if (($Keys | Select-Object -Unique).Count -ne $Keys.Count) { throw "The emoji catalogue contains duplicate resource keys." }
 $PngFiles = @(Get-ChildItem -LiteralPath $EmojiDirectory -File -Filter "*.png")
-$PngKeys = @($PngFiles | ForEach-Object { $_.BaseName.ToLowerInvariant() })
 if ($PngFiles.Count -ne 4009) { throw "Expected 4009 PNG assets, found $($PngFiles.Count)." }
-$Missing = @($Keys | Where-Object { $_ -notin $PngKeys })
+
+# Twemoji filenames may include VS16 (FE0F), while catalogue keys omit it.
+# Match on canonical names, but retain the real filename for the RC resource path.
+$PngByKey = @{}
+foreach ($Png in $PngFiles) {
+    $CanonicalKey = ($Png.BaseName -replace '-fe0f', '').ToLowerInvariant()
+    if ($PngByKey.ContainsKey($CanonicalKey)) { throw "Multiple PNG files map to catalogue key: $CanonicalKey" }
+    $PngByKey[$CanonicalKey] = $Png.Name
+}
+$PngKeys = @($PngByKey.Keys)
+$Missing = @($Keys | Where-Object { -not $PngByKey.ContainsKey($_) })
 $Unexpected = @($PngKeys | Where-Object { $_ -notin $Keys })
 if ($Missing.Count -gt 0 -or $Unexpected.Count -gt 0) { throw "PNG/catalogue mismatch. Missing: $($Missing.Count); unexpected: $($Unexpected.Count)." }
 $RequiredFiles = @("assets\fonts\Inter-Medium.ttf", "assets\fonts\Vazirmatn-Medium.ttf", "assets\fonts\lucide.ttf", "imChat.ini")
@@ -25,7 +34,7 @@ $Lines.Add('"IMCHAT_INI" RCDATA "imChat.ini"')
 $Lines.Add('"Inter-Medium.ttf" RCDATA "assets\fonts\Inter-Medium.ttf"')
 $Lines.Add('"Vazirmatn-Medium.ttf" RCDATA "assets\fonts\Vazirmatn-Medium.ttf"')
 $Lines.Add('"lucide.ttf" RCDATA "assets\fonts\lucide.ttf"')
-foreach ($Key in ($Keys | Sort-Object -Unique)) { $Lines.Add(('"{0}" RCDATA "assets\twemoji\72x72\{0}.png"' -f $Key)) }
+foreach ($Key in ($Keys | Sort-Object -Unique)) { $Lines.Add(('"{0}" RCDATA "assets\twemoji\72x72\{1}"' -f $Key, $PngByKey[$Key])) }
 Set-Content -LiteralPath $OutputPath -Value $Lines -Encoding ASCII
 Write-Host "Resource script generated: $OutputPath"
 Write-Host "Validated $($Keys.Count) catalogue entries and $($PngFiles.Count) matching PNG assets."
