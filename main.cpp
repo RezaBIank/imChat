@@ -233,10 +233,21 @@ static bool FileExists(const char* p) { return GetFileAttributesA(p) != INVALID_
 static BOOL CALLBACK EnumEmbeddedFontResource(HMODULE, LPCSTR, LPSTR resourceName, LONG_PTR userData) {
     if (!resourceName || IS_INTRESOURCE(resourceName)) return TRUE;
     std::vector<std::string>* fonts = (std::vector<std::string>*)userData;
-    const char* extension = strrchr(resourceName, '.');
-    if (extension && _stricmp(extension, ".ttf") == 0 &&
-        _stricmp(resourceName, "lucide.ttf") != 0)
-        fonts->push_back(resourceName);
+
+    // Expose friendly font filenames to the existing font selector while
+    // the actual ASI resources use the build.bat resource identifiers.
+    if (_stricmp(resourceName, "IMCHAT_FONT_ARIAL") == 0) {
+        fonts->push_back("Inter-Medium.ttf");
+    } else if (_stricmp(resourceName, "IMCHAT_FONT_IRANSANSX") == 0) {
+        fonts->push_back("Vazirmatn-Medium.ttf");
+    } else if (_stricmp(resourceName, "IMCHAT_FONT_FA_PRESENTATION") == 0) {
+        // Presentation forms are merged through the Persian font alias.
+    } else {
+        const char* extension = strrchr(resourceName, '.');
+        if (extension && _stricmp(extension, ".ttf") == 0 &&
+            _stricmp(resourceName, "lucide.ttf") != 0)
+            fonts->push_back(resourceName);
+    }
     return TRUE;
 }
 static void ScanChatFonts() {
@@ -1466,8 +1477,24 @@ static void ResolveChat() {
 
 static HRSRC FindEmbeddedResource(const char* name) {
     if (!g_self || !name || !name[0]) return nullptr;
-    return FindResourceExA(g_self, RT_RCDATA, name,
-        MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL));
+
+    // Match the resource lookup used by the windres/RCDATA build:
+    // FindResourceA performs the normal Windows language fallback.
+    HRSRC resource = FindResourceA(g_self, name, RT_RCDATA);
+    if (resource) return resource;
+
+    // Font aliases used by the standalone build.bat resource compiler.
+    const char* alias = nullptr;
+    if (_stricmp(name, "Inter-Medium.ttf") == 0 ||
+        _stricmp(name, "Arial.ttf") == 0)
+        alias = "IMCHAT_FONT_ARIAL";
+    else if (_stricmp(name, "Vazirmatn-Medium.ttf") == 0 ||
+             _stricmp(name, "IRANSansX.ttf") == 0)
+        alias = "IMCHAT_FONT_IRANSANSX";
+    else if (_stricmp(name, "FA.ttf") == 0)
+        alias = "IMCHAT_FONT_FA_PRESENTATION";
+
+    return alias ? FindResourceA(g_self, alias, RT_RCDATA) : nullptr;
 }
 
 static bool AddEmbeddedFont(ImFontAtlas* atlas, const char* name, float px,
