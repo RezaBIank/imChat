@@ -1,0 +1,9 @@
+/imChat.generated.rc
+/build/
+/artifacts/
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.exp
+*.lib

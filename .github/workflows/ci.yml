@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, release-readiness]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x86:
+    name: Validate assets and build Win32 ASI
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build Release Win32 ASI
+        shell: pwsh
+        run: msbuild .\imChat.vcxproj /m /t:Rebuild /p:Configuration=Release /p:Platform=Win32 /verbosity:minimal
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imChat-win32-${{ github.sha }}
+          path: artifacts/imChat.asi
+          if-no-files-found: error
+          retention-days: 14
