@@ -1,0 +1,79 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -234,19 +234,30 @@
+     if (!resourceName || IS_INTRESOURCE(resourceName)) return TRUE;
+     std::vector<std::string>* fonts = (std::vector<std::string>*)userData;
+ 
++    // MSVC may keep surrounding quotes in the PE resource name; normalize first.
++    const char* name = resourceName;
++    char stripped[256];
++    const size_t nameLen = strlen(resourceName);
++    if (nameLen >= 2 && resourceName[0] == '"' && resourceName[nameLen - 1] == '"' &&
++        nameLen - 2 < sizeof(stripped)) {
++        memcpy(stripped, resourceName + 1, nameLen - 2);
++        stripped[nameLen - 2] = 0;
++        name = stripped;
++    }
++
+     // Expose friendly font filenames to the existing font selector while
+     // the actual ASI resources use the build.bat resource identifiers.
+-    if (_stricmp(resourceName, "IMCHAT_FONT_ARIAL") == 0) {
++    if (_stricmp(name, "IMCHAT_FONT_ARIAL") == 0) {
+         fonts->push_back("Inter-Medium.ttf");
+-    } else if (_stricmp(resourceName, "IMCHAT_FONT_IRANSANSX") == 0) {
++    } else if (_stricmp(name, "IMCHAT_FONT_IRANSANSX") == 0) {
+         fonts->push_back("Vazirmatn-Medium.ttf");
+-    } else if (_stricmp(resourceName, "IMCHAT_FONT_FA_PRESENTATION") == 0) {
++    } else if (_stricmp(name, "IMCHAT_FONT_FA_PRESENTATION") == 0) {
+         // Presentation forms are merged through the Persian font alias.
+     } else {
+-        const char* extension = strrchr(resourceName, '.');
++        const char* extension = strrchr(name, '.');
+         if (extension && _stricmp(extension, ".ttf") == 0 &&
+-            _stricmp(resourceName, "lucide.ttf") != 0)
+-            fonts->push_back(resourceName);
++            _stricmp(name, "lucide.ttf") != 0)
++            fonts->push_back(name);
+     }
+     return TRUE;
+ }
+@@ -1475,12 +1486,31 @@
+     if (p && Readable(p, 0x10)) { g_pChat = p; SyncFromCChat(); }
+ }
+ 
++static HRSRC FindResourceByName(const char* name) {
++    if (!name || !name[0]) return nullptr;
++    HRSRC resource = FindResourceA(g_self, name, RT_RCDATA);
++    if (resource) return resource;
++
++    // MSVC rc.exe stores quoted RC string names with the quote characters
++    // included in the PE resource name (unlike windres). Retry with quotes.
++    char quoted[256];
++    const size_t len = strlen(name);
++    if (len + 3 < sizeof(quoted)) {
++        quoted[0] = '"';
++        memcpy(quoted + 1, name, len);
++        quoted[len + 1] = '"';
++        quoted[len + 2] = 0;
++        resource = FindResourceA(g_self, quoted, RT_RCDATA);
++    }
++    return resource;
++}
++
+ static HRSRC FindEmbeddedResource(const char* name) {
+     if (!g_self || !name || !name[0]) return nullptr;
+ 
+     // Match the resource lookup used by the windres/RCDATA build:
+     // FindResourceA performs the normal Windows language fallback.
+-    HRSRC resource = FindResourceA(g_self, name, RT_RCDATA);
++    HRSRC resource = FindResourceByName(name);
+     if (resource) return resource;
+ 
+     // Font aliases used by the standalone build.bat resource compiler.
+@@ -1494,7 +1524,7 @@
+     else if (_stricmp(name, "FA.ttf") == 0)
+         alias = "IMCHAT_FONT_FA_PRESENTATION";
+ 
+-    return alias ? FindResourceA(g_self, alias, RT_RCDATA) : nullptr;
++    return alias ? FindResourceByName(alias) : nullptr;
+ }
