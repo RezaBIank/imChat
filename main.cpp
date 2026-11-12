@@ -297,7 +297,7 @@ static void GetIniString(const char* section, const char* key, const char* fallb
 static void LoadIni() {
     g_embeddedIni.clear();
     if (g_self) {
-        HRSRC resource = FindResourceA(g_self, "IMCHAT_INI", RT_RCDATA);
+        HRSRC resource = FindEmbeddedResource("IMCHAT_INI");
         if (resource) {
             const DWORD dataSize = SizeofResource(g_self, resource);
             HGLOBAL loaded = LoadResource(g_self, resource);
@@ -1462,10 +1462,16 @@ static void ResolveChat() {
     if (p && Readable(p, 0x10)) { g_pChat = p; SyncFromCChat(); }
 }
 
+static HRSRC FindEmbeddedResource(const char* name) {
+    if (!g_self || !name || !name[0]) return nullptr;
+    return FindResourceExA(g_self, RT_RCDATA, name,
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL));
+}
+
 static bool AddEmbeddedFont(ImFontAtlas* atlas, const char* name, float px,
                             const ImFontConfig& sourceConfig, const ImWchar* ranges) {
     if (!atlas || !g_self || !name || !name[0]) return false;
-    HRSRC resource = FindResourceA(g_self, name, RT_RCDATA);
+    HRSRC resource = FindEmbeddedResource(name);
     if (!resource) return false;
     const DWORD dataSize = SizeofResource(g_self, resource);
     HGLOBAL loaded = LoadResource(g_self, resource);
@@ -2433,7 +2439,7 @@ static const int kTwemojiLoadsPerFrame = 8;
 
 static HRSRC FindTwemojiResource(const std::string& name) {
     if (name.empty() || !g_self) return NULL;
-    HRSRC exact = FindResourceA(g_self, name.c_str(), RT_RCDATA);
+    HRSRC exact = FindEmbeddedResource(name.c_str());
     if (exact) return exact;
 
     std::vector<std::string> parts;
@@ -2475,7 +2481,7 @@ static HRSRC FindTwemojiResource(const std::string& name) {
                         candidate += "-fe0f"; break;
                     }
             }
-            HRSRC found = FindResourceA(g_self, candidate.c_str(), RT_RCDATA);
+            HRSRC found = FindEmbeddedResource(candidate.c_str());
             if (found) {
                 TwemojiLog("RESOURCE ALIAS: %s -> %s", name.c_str(), candidate.c_str());
                 return found;
