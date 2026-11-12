@@ -294,6 +294,8 @@ static void GetIniString(const char* section, const char* key, const char* fallb
     output[outputSize - 1] = 0;
 }
 
+static HRSRC FindEmbeddedResource(const char* name);
+
 static void LoadIni() {
     g_embeddedIni.clear();
     if (g_self) {
