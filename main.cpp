@@ -1528,9 +1528,10 @@ static void LoadFonts() {
     static const ImWchar ranges_pres[] = { 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 };
 
     ImFontConfig cfg;
-    cfg.OversampleH = 2;
-    cfg.OversampleV = 1;
-    cfg.PixelSnapH = true;
+    // Higher atlas oversampling keeps small chat text smooth at fractional UI scales.
+    cfg.OversampleH = 3;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = false;
     cfg.SizePixels = px;
 
     // Fonts are loaded exclusively from RCDATA resources linked into this ASI.
@@ -2047,6 +2048,45 @@ static void SubmitChatInput() {
     SetCrashStage("idle");
 }
 
+// ANSI game windows can lose Persian characters before ImGui sees WM_CHAR:
+// Windows converts the Unicode character to the active ANSI code page (often '?').
+// Re-translate the physical key using the active keyboard layout while chat owns input.
+static bool QueueUnicodeFromAnsiChar(HWND hwnd, LPARAM keyMessage) {
+    if (!g_ctx || IsWindowUnicode(hwnd)) return false;
+
+    const UINT scanCode = (UINT)((keyMessage >> 16) & 0xFF);
+    if (!scanCode) return false;
+
+    BYTE keyState[256] = {};
+    if (!GetKeyboardState(keyState)) return false;
+
+    const DWORD threadId = GetWindowThreadProcessId(hwnd, nullptr);
+    const HKL layout = GetKeyboardLayout(threadId);
+    UINT virtualKey = MapVirtualKeyEx(scanCode, MAPVK_VSC_TO_VK_EX, layout);
+    if (!virtualKey) return false;
+
+    WCHAR translated[8] = {};
+    // 0x4 asks modern Windows not to mutate the keyboard's dead-key state.
+    const int count = ToUnicodeEx(virtualKey, scanCode, keyState,
+        translated, (int)(sizeof(translated) / sizeof(translated[0])),
+        0x4, layout);
+    if (count <= 0) return false;
+
+    bool hasNonAscii = false;
+    for (int i = 0; i < count; ++i)
+        if ((unsigned int)translated[i] > 0x7Fu) { hasNonAscii = true; break; }
+    if (!hasNonAscii) return false;
+
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(g_ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    for (int i = 0; i < count; ++i)
+        io.AddInputCharacterUTF16((ImWchar16)translated[i]);
+    if (previous) ImGui::SetCurrentContext(previous);
+    else ImGui::SetCurrentContext(nullptr);
+    return true;
+}
+
 static LRESULT CALLBACK WndHook(HWND h, UINT m, WPARAM w, LPARAM l) {
 
     if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && w > 0 && w < 256 &&
@@ -2243,7 +2283,12 @@ static LRESULT CALLBACK WndHook(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (m == WM_LBUTTONUP) g_inputMouseSelecting = false;
     }
 
-    if (g_imgui && g_ctx && routeMouseToImGui) {
+    // Do not let the ANSI Win32 backend enqueue the lossy '?' after we have
+    // reconstructed the real Unicode character from the keyboard layout.
+    const bool unicodeCharQueued = (g_cmdOpen && g_imgui && g_ctx && m == WM_CHAR)
+        ? QueueUnicodeFromAnsiChar(h, l) : false;
+
+    if (g_imgui && g_ctx && routeMouseToImGui && !unicodeCharQueued) {
         ImGuiContext* prev = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(g_ctx);
         ImGui::GetIO().MouseDrawCursor = false;
@@ -2533,8 +2578,6 @@ static IWICImagingFactory* GetTwemojiWicFactory() {
     if (g_wicFactory || g_wicFactoryAttempted)
         return g_wicFactory;
 
-    g_wicFactoryAttempted = true;
-
     HRESULT coHr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
     HRESULT hr = CoCreateInstance(
@@ -2544,6 +2587,10 @@ static IWICImagingFactory* GetTwemojiWicFactory() {
         IID_IWICImagingFactory,
         (void**)&g_wicFactory
     );
+
+    // Keep the attempt marked only on success. A transient COM initialization
+    // failure must not disable every embedded emoji for the rest of the session.
+    g_wicFactoryAttempted = SUCCEEDED(hr) && g_wicFactory != nullptr;
 
     char logMessage[512];
 
@@ -2620,8 +2667,11 @@ static IDirect3DTexture9* TwemojiGetTexture(const std::string& name) {
     std::map<std::string, IDirect3DTexture9*>::iterator found =
         g_twemojiTextures.find(name);
 
-    if (found != g_twemojiTextures.end())
-        return found->second;
+    if (found != g_twemojiTextures.end()) {
+        if (found->second) return found->second;
+        // Failed entries are retried: WIC/Direct3D may have been transiently unavailable.
+        g_twemojiTextures.erase(found);
+    }
 
     if (!g_dev || !g_self || name.empty())
         return nullptr;
@@ -2678,10 +2728,8 @@ static IDirect3DTexture9* TwemojiGetTexture(const std::string& name) {
     HGLOBAL loaded = LoadResource(g_self, resource);
     const BYTE* bytes = loaded ? (const BYTE*)LockResource(loaded) : nullptr;
     const DWORD byteCount = SizeofResource(g_self, resource);
-    if (!bytes || byteCount == 0) {
-        g_twemojiTextures[name] = nullptr;
+    if (!bytes || byteCount == 0)
         return nullptr;
-    }
 
     if (!bytes || byteCount == 0) {
         char logMessage[256];
@@ -2865,7 +2913,10 @@ static IDirect3DTexture9* TwemojiGetTexture(const std::string& name) {
         texture = nullptr;
     }
 
-    g_twemojiTextures[name] = texture;
+    // Cache only a successfully created texture. A transient decode/device failure
+    // can then recover on the next frame instead of becoming a permanent '?'.
+    if (texture)
+        g_twemojiTextures[name] = texture;
 
     return texture;
 }
@@ -2910,13 +2961,14 @@ static float DrawTwemojiText(ImDrawList* dl, ImFont* font, float size, ImVec2 po
             }
             if (hasAsset) {
                 IDirect3DTexture9* tex = dl ? TwemojiGetTexture(name) : nullptr;
-                if (!dl || tex) {
+                // Keep the emoji's layout slot while its embedded PNG texture is
+                // being decoded; do not draw the missing-font '?' glyph meanwhile.
+                if (!dl || tex || hasAsset) {
                     flushRun();
                     if (dl && tex) {
                         ImVec2 a(x, pos.y);
                         ImVec2 b(x + size, pos.y + size);
                         if (outline) {
-
                             const float o = 1.0f;
                             dl->AddImage((ImTextureID)tex,
                                 ImVec2(a.x-o, a.y-o), ImVec2(b.x+o, b.y+o),
