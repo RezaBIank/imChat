@@ -165,7 +165,6 @@ static std::string g_embeddedIni;
 static DWORD g_samp = 0;
 static void* g_pChat = nullptr;
 static char g_sampCfg[MAX_PATH];
-static char g_gameDir[MAX_PATH];
 static HMODULE g_self = nullptr;
 static volatile long g_started = 0, g_ready = 0;
 static bool g_aeOk = false, g_imgui = false, g_drawSkipPatched = false;
@@ -1463,22 +1462,6 @@ static void ResolveChat() {
     if (p && Readable(p, 0x10)) { g_pChat = p; SyncFromCChat(); }
 }
 
-static void InitGameDir() {
-    g_gameDir[0] = 0;
-    if (!g_self) return;
-    if (!GetModuleFileNameA(g_self, g_gameDir, MAX_PATH)) {
-        g_gameDir[0] = 0;
-        return;
-    }
-    char* slash = strrchr(g_gameDir, '\\');
-    if (slash) *(slash + 1) = 0;
-}
-
-static bool FontInChat(const char* name, char* out, size_t outSize) {
-    if (!name || !name[0] || !out || outSize == 0 || !g_gameDir[0]) return false;
-    const int written = snprintf(out, outSize, "%sfonts\\chat\\%s", g_gameDir, name);
-    return written > 0 && (size_t)written < outSize && FileExists(out);
-}
 static bool AddEmbeddedFont(ImFontAtlas* atlas, const char* name, float px,
                             const ImFontConfig& sourceConfig, const ImWchar* ranges) {
     if (!atlas || !g_self || !name || !name[0]) return false;
@@ -1509,67 +1492,34 @@ static void LoadFonts() {
     };
     static const ImWchar ranges_pres[] = { 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 };
 
-    char path[MAX_PATH];
     ImFontConfig cfg;
     cfg.OversampleH = 2;
     cfg.OversampleV = 1;
     cfg.PixelSnapH = true;
     cfg.SizePixels = px;
 
-    // Preserve the original font selection order: Arial first, then the
-    // configured chat font. Embedded fonts remain the self-contained fallback.
-    bool base = false;
-    if (FontInChat("Arial.ttf", path, sizeof(path)))
-        base = io.Fonts->AddFontFromFileTTF(path, px, &cfg, ranges_latin) != nullptr;
-    if (!base && FontInChat(g_baseFont, path, sizeof(path)))
-        base = io.Fonts->AddFontFromFileTTF(path, px, &cfg, ranges_latin) != nullptr;
-    if (!base)
-        base = AddEmbeddedFont(io.Fonts, g_baseFont, px, cfg, ranges_latin);
+    // Fonts are loaded exclusively from RCDATA resources linked into this ASI.
+    bool base = AddEmbeddedFont(io.Fonts, g_baseFont, px, cfg, ranges_latin);
     if (!base && _stricmp(g_baseFont, "Inter-Medium.ttf") != 0)
         base = AddEmbeddedFont(io.Fonts, "Inter-Medium.ttf", px, cfg, ranges_latin);
     if (!base)
         io.Fonts->AddFontDefault(&cfg);
 
-    // Match the original Persian merge order (IRANSansX, configured font,
-    // then FA.ttf), before trying the font bundled inside the ASI.
     bool faOk = false;
-    const char* tryExternalPersian[] = { "IRANSansX.ttf", g_persianFont, "FA.ttf", nullptr };
-    for (int i = 0; tryExternalPersian[i]; ++i) {
-        if (i > 0 && _stricmp(tryExternalPersian[i], tryExternalPersian[i - 1]) == 0)
+    const char* tryPersian[] = { g_persianFont, "Vazirmatn-Medium.ttf", nullptr };
+    for (int i = 0; tryPersian[i]; ++i) {
+        if (i > 0 && _stricmp(tryPersian[i], tryPersian[i - 1]) == 0)
             continue;
-        if (!FontInChat(tryExternalPersian[i], path, sizeof(path))) continue;
-
         ImFontConfig merge = cfg;
         merge.MergeMode = true;
-        merge.SizePixels = px;
         merge.GlyphOffset.y = 0.0f;
-        if (io.Fonts->AddFontFromFileTTF(path, px, &merge, ranges_fa)) {
+        if (AddEmbeddedFont(io.Fonts, tryPersian[i], px, merge, ranges_fa)) {
             faOk = true;
             break;
         }
     }
 
-    if (!faOk) {
-        const char* tryEmbeddedPersian[] = { g_persianFont, "Vazirmatn-Medium.ttf", nullptr };
-        for (int i = 0; tryEmbeddedPersian[i]; ++i) {
-            if (i > 0 && _stricmp(tryEmbeddedPersian[i], tryEmbeddedPersian[i - 1]) == 0)
-                continue;
-            ImFontConfig merge = cfg;
-            merge.MergeMode = true;
-            merge.GlyphOffset.y = 0.0f;
-            if (AddEmbeddedFont(io.Fonts, tryEmbeddedPersian[i], px, merge, ranges_fa)) {
-                faOk = true;
-                break;
-            }
-        }
-    }
-
-    // Keep the original extra presentation-form merge when FA.ttf is installed.
-    if (FontInChat("FA.ttf", path, sizeof(path))) {
-        ImFontConfig presentation = cfg;
-        presentation.MergeMode = true;
-        io.Fonts->AddFontFromFileTTF(path, px, &presentation, ranges_pres);
-    } else if (_stricmp(g_persianFont, "Vazirmatn-Medium.ttf") != 0) {
+    if (_stricmp(g_persianFont, "Vazirmatn-Medium.ttf") != 0) {
         ImFontConfig presentation = cfg;
         presentation.MergeMode = true;
         AddEmbeddedFont(io.Fonts, "Vazirmatn-Medium.ttf", px, presentation, ranges_pres);
@@ -2535,91 +2485,11 @@ static HRSRC FindTwemojiResource(const std::string& name) {
     return NULL;
 }
 
-static bool TwemojiPngFileExists(const std::string& name) {
-    if (name.empty() || !g_gameDir[0]) return false;
-
-    std::vector<std::string> candidates;
-    candidates.push_back(name);
-    std::string compact;
-    size_t pos = 0;
-    while (pos < name.size()) {
-        const size_t dash = name.find('-', pos);
-        const std::string part = name.substr(pos, dash == std::string::npos ? std::string::npos : dash - pos);
-        if (part != "fe0f" && part != "fe0e") {
-            if (!compact.empty()) compact.push_back('-');
-            compact += part;
-        }
-        if (dash == std::string::npos) break;
-        pos = dash + 1;
-    }
-    if (!compact.empty() && compact != name) candidates.push_back(compact);
-
-    const char* folders[] = { "assets\\twemoji\\72x72\\", "fonts\\emoji\\", nullptr };
-    char path[MAX_PATH];
-    for (const std::string& candidate : candidates) {
-        for (int i = 0; folders[i]; ++i) {
-            const int written = snprintf(path, sizeof(path), "%s%s%s.png", g_gameDir, folders[i], candidate.c_str());
-            if (written > 0 && (size_t)written < sizeof(path) && FileExists(path))
-                return true;
-        }
-    }
-    return false;
-}
-
-static bool ReadTwemojiPngFile(const std::string& name, std::vector<BYTE>& data) {
-    if (name.empty() || !g_gameDir[0]) return false;
-
-    std::vector<std::string> candidates;
-    candidates.push_back(name);
-    std::string compact;
-    size_t pos = 0;
-    while (pos < name.size()) {
-        const size_t dash = name.find('-', pos);
-        const std::string part = name.substr(pos, dash == std::string::npos ? std::string::npos : dash - pos);
-        if (part != "fe0f" && part != "fe0e") {
-            if (!compact.empty()) compact.push_back('-');
-            compact += part;
-        }
-        if (dash == std::string::npos) break;
-        pos = dash + 1;
-    }
-    if (!compact.empty() && compact != name) candidates.push_back(compact);
-
-    const char* folders[] = { "assets\\twemoji\\72x72\\", "fonts\\emoji\\", nullptr };
-    char path[MAX_PATH];
-    for (const std::string& candidate : candidates) {
-        for (int i = 0; folders[i]; ++i) {
-            const int written = snprintf(path, sizeof(path), "%s%s%s.png", g_gameDir, folders[i], candidate.c_str());
-            if (written <= 0 || (size_t)written >= sizeof(path)) continue;
-
-            HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (file == INVALID_HANDLE_VALUE) continue;
-
-            LARGE_INTEGER fileSize;
-            const bool sizeOk = GetFileSizeEx(file, &fileSize) &&
-                fileSize.QuadPart > 0 && fileSize.QuadPart <= 4 * 1024 * 1024;
-            if (!sizeOk) {
-                CloseHandle(file);
-                continue;
-            }
-
-            data.resize((size_t)fileSize.QuadPart);
-            DWORD read = 0;
-            const BOOL readOk = ReadFile(file, data.data(), (DWORD)data.size(), &read, nullptr);
-            CloseHandle(file);
-            if (readOk && read == data.size()) return true;
-            data.clear();
-        }
-    }
-    return false;
-}
-
 static bool TwemojiAssetExists(const std::string& name) {
     if (name.empty() || !g_self) return false;
     std::map<std::string, bool>::const_iterator it = g_twemojiResourceExists.find(name);
     if (it != g_twemojiResourceExists.end()) return it->second;
-    const bool exists = FindTwemojiResource(name) != NULL || TwemojiPngFileExists(name);
+    const bool exists = FindTwemojiResource(name) != NULL;
     g_twemojiResourceExists[name] = exists;
     return exists;
 }
@@ -2761,26 +2631,20 @@ static IDirect3DTexture9* TwemojiGetTexture(const std::string& name) {
         }
     }
 
-    std::vector<BYTE> externalPng;
-    const BYTE* bytes = nullptr;
-    DWORD byteCount = 0;
-
-    if (resource) {
-        HGLOBAL loaded = LoadResource(g_self, resource);
-        bytes = loaded ? (const BYTE*)LockResource(loaded) : nullptr;
-        byteCount = SizeofResource(g_self, resource);
-    } else if (ReadTwemojiPngFile(resourceName, externalPng) ||
-               (resourceName != name && ReadTwemojiPngFile(name, externalPng))) {
-        bytes = externalPng.data();
-        byteCount = (DWORD)externalPng.size();
-    }
-
-    if (!bytes || byteCount == 0) {
+    if (!resource) {
         char logMessage[256];
         snprintf(logMessage, sizeof(logMessage),
-            "[ImChat Twemoji] RESOURCE/FILE NOT FOUND: %s", name.c_str());
+            "[ImChat Twemoji] RESOURCE NOT FOUND: %s", name.c_str());
         TwemojiLog("%s", logMessage);
         g_twemojiResourceExists[name] = false;
+        return nullptr;
+    }
+
+    HGLOBAL loaded = LoadResource(g_self, resource);
+    const BYTE* bytes = loaded ? (const BYTE*)LockResource(loaded) : nullptr;
+    const DWORD byteCount = SizeofResource(g_self, resource);
+    if (!bytes || byteCount == 0) {
+        g_twemojiTextures[name] = nullptr;
         return nullptr;
     }
 
@@ -4133,7 +3997,6 @@ static DWORD WINAPI Boot(LPVOID) {
         return 0;
     }
     g_self = pinnedModule;
-    InitGameDir();
     SetCrashStage("Boot:begin");
     LoadIni();
     Log("Boot begin module=%p", g_self);
