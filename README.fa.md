@@ -89,7 +89,7 @@ artifacts/imChat.asi
 
 در حال حاضر فقط پیکربندی <span dir="ltr">Win32 / x86</span> وجود دارد.
 
-فایل کامپایل‌شده <span dir="ltr">ASI</span> را می‌توانید از [صفحه Releases](https://github.com/RealJoRDeN/imChat/releases) دریافت کنید.
+فایل کامپایل‌شده <span dir="ltr">ASI</span> را می‌توانید از [صفحه Releases](https://github.com/RezaBIank/imChat/releases) دریافت کنید.
 
 ## ساختار مخزن
 
@@ -124,7 +124,6 @@ artifacts/imChat.asi
 
 - [اطلاعیه اجزای شخص ثالث](THIRD_PARTY_NOTICES.md)
 - [سیاست امنیتی](SECURITY.md)
-- [چک‌لیست انتشار عمومی](PUBLIC_RELEASE_CHECKLIST.md)
 
 ------------------------------------------------------------------------
 
