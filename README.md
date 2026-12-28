@@ -1,4 +1,4 @@
-# ImChat -- SA-MP Chat Replacement (0.3.7 R1)
+# ImChat - SA-MP Chat Replacement (0.3.7 R1)
 
 **Language / زبان:** [🇮🇷 فارسی](README.fa.md) · 🇬🇧 English
 
