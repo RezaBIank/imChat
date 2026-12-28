@@ -112,7 +112,6 @@ For additional information, see:
 
 - [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 - [Security Policy](SECURITY.md)
-- [Public Release Checklist](PUBLIC_RELEASE_CHECKLIST.md)
 
 ------------------------------------------------------------------------
 
