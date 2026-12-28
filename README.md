@@ -77,7 +77,7 @@ The compiled module is located at:
 
 Only **Win32 / x86** is configured.
 
-You can find the compiled **ASI** file on the [Releases page](https://github.com/RealJoRDeN/imChat/releases).
+You can find the compiled **ASI** file on the [Releases page](https://github.com/RezaBIank/imChat/releases).
 
 ## Repository Layout
 
